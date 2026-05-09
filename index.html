@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>송아지 원카드 (선택 드로우 및 방어룰 완벽 적용)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Jua&display=swap');
+        body { 
+            font-family: 'Jua', sans-serif; 
+            background: linear-gradient(to bottom, #87CEEB 0%, #E0F6FF 40%, #7CFC00 40%, #228B22 100%);
+            color: #333; overflow: hidden; margin: 0; height: 100vh;
+        }
+        .card { transition: transform 0.2s, box-shadow 0.2s, top 0.2s; cursor: pointer; user-select: none; background-color: #fffaf0; }
+        .red { color: #e11d48; }
+        .black { color: #1f2937; }
+        .joker-bw { color: #4b5563; }
+        .joker-color { color: #fbbf24; text-shadow: 1px 1px 2px #d97706; }
+        .game-board { height: 100vh; display: flex; flex-direction: column; justify-content: space-between; }
+        .log-panel { background: rgba(255, 255, 255, 0.85); max-height: 200px; overflow-y: auto; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        .cow-icon { font-size: 2.5rem; opacity: 0.8; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 0; }
+        .card-content { position: relative; z-index: 1; height: 100%; display: flex; flex-direction: column; justify-content: space-between; }
+        .deck-pattern { background: repeating-linear-gradient(45deg, #8B4513, #8B4513 10px, #A0522D 10px, #A0522D 20px); }
+        
+        /* 카드 패 부채꼴 고정 영역 */
+        #player-hand-container {
+            position: relative;
+            width: 100%;
+            max-width: 800px;
+            height: 160px; /* 카드 높이만큼 여유 확보 */
+            margin: 0 auto;
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-container" class="game-board relative">
+    
+    <!-- Top Bots -->
+    <div class="flex justify-between w-full px-10 pt-6 h-32">
+        <div class="flex flex-col items-center z-10">
+            <div id="bot1-info" class="mb-3 font-bold text-xl bg-white/80 px-4 py-1 rounded-full shadow-md">Bot 1 (카드: 0)</div>
+            <div id="bot1-hand" class="flex -space-x-8"></div>
+        </div>
+        <div class="flex flex-col items-center z-10">
+            <div id="bot2-info" class="mb-3 font-bold text-xl bg-white/80 px-4 py-1 rounded-full shadow-md">Bot 2 (카드: 0)</div>
+            <div id="bot2-hand" class="flex -space-x-8"></div>
+        </div>
+    </div>
+
+    <!-- Center -->
+    <div class="flex-grow flex flex-col items-center justify-center relative w-full">
+        <div id="status-display" class="absolute top-0 text-3xl font-bold text-white drop-shadow-[0_2px_2px_rgba(0,0,0,0.8)] bg-black/40 px-6 py-2 rounded-full z-20">
+            준비 중...
+        </div>
+
+        <!-- 1. Drafting Area (시작 시 카드 선택) -->
+        <div id="draft-area" class="absolute inset-0 flex flex-wrap justify-center content-center gap-2 px-10 z-30 bg-black/10 backdrop-blur-sm hidden">
+            <!-- Cards will be generated here -->
+        </div>
+
+        <!-- 2. Play Area (본 게임) -->
+        <div id="play-area" class="flex space-x-16 items-center z-10 hidden mt-10">
+            <div id="deck" class="deck-pattern relative w-28 h-40 border-4 border-white rounded-xl shadow-2xl flex items-center justify-center cursor-pointer hover:scale-105 transition-all">
+                <span id="deck-label" class="text-white text-xl font-bold bg-black/60 px-2 rounded">DECK</span>
+                <div id="deck-count" class="absolute -bottom-10 text-white font-bold text-lg bg-black/50 px-3 rounded-full drop-shadow-md whitespace-nowrap">카드: 54</div>
+            </div>
+            
+            <div class="relative w-28 h-40 flex items-center justify-center">
+                <div id="pile" class="absolute inset-0 flex items-center justify-center"></div>
+            </div>
+        </div>
+
+        <!-- Suit Selector -->
+        <div id="suit-selector" class="hidden absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 bg-white p-6 rounded-2xl shadow-2xl z-40 text-center border-4 border-yellow-400">
+            <h3 class="text-2xl mb-4">변경할 문양 선택!</h3>
+            <div class="flex justify-center space-x-6 text-5xl">
+                <button class="hover:scale-125 transition-transform" onclick="changeSuit('♠')">♠</button>
+                <button class="red hover:scale-125 transition-transform" onclick="changeSuit('♥')">♥</button>
+                <button class="red hover:scale-125 transition-transform" onclick="changeSuit('♦')">♦</button>
+                <button class="hover:scale-125 transition-transform" onclick="changeSuit('♣')">♣</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Bottom Player -->
+    <div class="w-full flex flex-col items-center justify-end pb-8 z-20 bg-gradient-to-t from-green-900/40 to-transparent pt-10">
+        <div id="player-hand-container">
+            <!-- Cards appended absolutely here -->
+        </div>
+        <div id="player-info" class="font-bold text-2xl bg-white/90 px-8 py-2 rounded-full shadow-xl border-4 border-green-600 mt-4">당신 (Player)</div>
+    </div>
+
+    <!-- Log -->
+    <div class="absolute bottom-6 right-6 w-72 log-panel p-4 text-sm font-sans z-30">
+        <h3 class="font-bold mb-2 border-b-2 border-gray-300 pb-1 font-['Jua'] text-lg">📜 게임 기록</h3>
+        <div id="game-logs" class="space-y-1"></div>
+    </div>
+
+    <div id="overlay" class="hidden absolute inset-0 bg-black/80 flex items-center justify-center z-50">
+        <div class="bg-white text-black p-10 rounded-3xl text-center border-8 border-yellow-400 shadow-2xl">
+            <div class="text-7xl mb-4 animate-bounce">🐄</div>
+            <h2 id="overlay-title" class="text-5xl font-bold mb-4">게임 종료</h2>
+            <p id="overlay-msg" class="mb-8 text-2xl"></p>
+            <button onclick="resetGame()" class="bg-green-500 text-white px-8 py-4 rounded-xl font-bold text-2xl hover:bg-green-600 shadow-lg transition-transform hover:scale-105">처음부터 다시하기</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    // --- 설정 및 변수 ---
+    const SUITS = ['♠', '♥', '♣', '♦'];
+    const VALUES = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+    const ATTACK_CARDS = { '2': 2, 'A': 3, 'JB': 7, 'JC': 7 };
+
+    let deck = [], pile = [], players = [
+        { id: 0, name: '당신', hand: [], isBot: false },
+        { id: 1, name: 'Bot 1', hand: [], isBot: true },
+        { id: 2, name: 'Bot 2', hand: [], isBot: true }
+    ];
+    let turn = 0, direction = 1, attackStock = 0, currentSuit = null, pendingSevenPlayer = null, isAnimating = false;
+    let phase = 'INIT'; // INIT -> DRAFT -> PLAY -> END
+
+    // --- 게임 초기화 및 드래프트(카드 뽑기) ---
+    function initDeck() {
+        deck = [];
+        SUITS.forEach(suit => VALUES.forEach(val => deck.push({ type: 'normal', suit, val, color: (suit === '♥' || suit === '♦') ? 'red' : 'black' })));
+        deck.push({ type: 'joker', suit: 'BW', val: 'JB', color: 'joker-bw', label: 'JOKER' }, { type: 'joker', suit: 'COL', val: 'JC', color: 'joker-color', label: 'JOKER' });
+        for (let i = deck.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [deck[i], deck[j]] = [deck[j], deck[i]]; }
+    }
+
+    function startDraft() {
+        initDeck();
+        players.forEach(p => p.hand = []);
+        pile = []; attackStock = 0; turn = 0; direction = 1; currentSuit = null; pendingSevenPlayer = null; isAnimating = false;
+        
+        phase = 'DRAFT';
+        const draftArea = document.getElementById('draft-area');
+        draftArea.innerHTML = '';
+        draftArea.classList.remove('hidden');
+        document.getElementById('play-area').classList.add('hidden');
+        
+        // 54장 쫙 깔기
+        deck.forEach((card, idx) => {
+            const back = createCardBackUI();
+            back.classList.add('cursor-pointer', 'hover:scale-110', 'hover:-translate-y-2', 'transition-all', 'shadow-md');
+            back.style.width = '64px'; 
+            back.style.height = '96px';
+            back.onclick = () => pickDraftCard(idx, back);
+            draftArea.appendChild(back);
+        });
+        
+        setStatus("초기 카드 7장을 마음대로 골라보세요!");
+        updateUI();
+    }
+
+    function pickDraftCard(idx, el) {
+        if (phase !== 'DRAFT' || players[0].hand.length >= 7) return;
+        if (!deck[idx]) return; // 이미 뽑은 카드
+
+        // 플레이어 카드 획득
+        players[0].hand.push(deck[idx]);
+        deck[idx] = null;
+        el.style.visibility = 'hidden';
+
+        // 봇들도 무작위로 한장씩 획득
+        const draftArea = document.getElementById('draft-area');
+        for (let i = 1; i <= 2; i++) {
+            let available = deck.map((c, i) => c !== null ? i : -1).filter(i => i !== -1);
+            if (available.length > 0) {
+                let botPickIdx = available[Math.floor(Math.random() * available.length)];
+                players[i].hand.push(deck[botPickIdx]);
+                deck[botPickIdx] = null;
+                draftArea.children[botPickIdx].style.visibility = 'hidden';
+            }
+        }
+
+        updateUI();
+
+        if (players[0].hand.length === 7) {
+            phase = 'STARTING';
+            setStatus("게임 셋업 중...");
+            setTimeout(transitionToPlay, 800);
+        } else {
+            setStatus(`원하는 카드 선택! (${players[0].hand.length} / 7)`);
+        }
+    }
+
+    function transitionToPlay() {
+        document.getElementById('draft-area').classList.add('hidden');
+        document.getElementById('play-area').classList.remove('hidden');
+
+        // 남은 카드 모아서 다시 섞기
+        deck = deck.filter(c => c !== null);
+        for (let i = deck.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [deck[i], deck[j]] = [deck[j], deck[i]]; }
+
+        let startCard = deck.pop();
+        while(startCard.type === 'joker' || ['A','2','7','J','Q','K'].includes(startCard.val)) { 
+            deck.unshift(startCard); startCard = deck.pop(); 
+        }
+        pile.push(startCard); 
+        currentSuit = startCard.suit;
+
+        phase = 'PLAY';
+        addLog("🐄 본 게임 시작!");
+        updateUI();
+        checkTurn();
+    }
+
+    // --- 게임 로직 ---
+    function drawCard(pIdx, count = 1) {
+        for (let i = 0; i < count; i++) {
+            if (deck.length === 0) { 
+                if (pile.length <= 1) return;
+                const top = pile.pop(); deck = [...pile]; pile = [top];
+                for (let j = deck.length - 1; j > 0; j--) { const k = Math.floor(Math.random() * (j + 1)); [deck[j], deck[k]] = [deck[k], deck[j]]; }
+            }
+            players[pIdx].hand.push(deck.pop());
+        }
+        updateUI();
+    }
+
+    function checkTurn() {
+        if (phase !== 'PLAY') return;
+        setStatus(`${players[turn].name}의 차례`);
+        if (players[turn].isBot) setTimeout(() => {
+            if(phase !== 'PLAY') return;
+            const bot = players[turn];
+            let playable = bot.hand.filter(c => isValidMove(c));
+            if (playable.length > 0) {
+                let card = playable[Math.floor(Math.random() * playable.length)];
+                if (attackStock > 0) {
+                    const attacks = playable.filter(c => ATTACK_CARDS[c.val]);
+                    // 봇은 방어 카드가 있으면 가장 강력한 것으로 우선 방어
+                    if (attacks.length > 0) card = attacks.sort((a,b) => ATTACK_CARDS[b.val] - ATTACK_CARDS[a.val])[0];
+                    else return handleDraw(turn); // 막을 거 없으면 무조건 먹음
+                }
+                playCard(turn, bot.hand.indexOf(card));
+            } else handleDraw(turn);
+        }, 1200);
+    }
+
+    // 방어 룰 완벽 적용 (2 < A < JB < JC)
+    function isValidMove(card) {
+        const top = pile[pile.length - 1];
+        if (attackStock > 0) {
+            if (card.val === 'JC') return true; // 컬러조커는 무적 덮기
+            if (card.val === 'JB') return top.val !== 'JC'; // 흑백조커는 컬러조커 위 불가
+            if (card.val === 'A') return !['JB', 'JC'].includes(top.val); // A는 조커 위 불가
+            if (card.val === '2') return top.val === '2'; // 2는 2 위에만
+            return false;
+        }
+        if (top.type === 'joker') return true; // 조커 낸 다음엔 아무거나 가능
+        return card.type === 'joker' || card.suit === currentSuit || card.val === top.val;
+    }
+
+    function playCard(pIdx, cIdx) {
+        if (isAnimating || phase !== 'PLAY' || (!players[pIdx].isBot && turn !== pIdx)) return;
+        const card = players[pIdx].hand[cIdx];
+        if (!isValidMove(card)) return;
+
+        isAnimating = true;
+        let sX, sY;
+        if (pIdx === 0) {
+            const el = document.getElementById('player-hand-container').children[cIdx];
+            const r = el.getBoundingClientRect(); sX = r.left; sY = r.top;
+        } else {
+            const r = document.getElementById(`bot${pIdx}-info`).getBoundingClientRect();
+            sX = r.left + r.width/2 - 48; sY = r.top + 30;
+        }
+
+        const pr = document.getElementById('pile').getBoundingClientRect();
+        const eX = pr.left + pr.width/2 - 48, eY = pr.top + pr.height/2 - 72;
+
+        players[pIdx].hand.splice(cIdx, 1);
+        updateUI();
+
+        const anim = createCardUI(card, false);
+        anim.style.position = 'fixed'; anim.style.left = sX+'px'; anim.style.top = sY+'px'; anim.style.zIndex = '999';
+        anim.style.transition = 'all 0.35s ease-in-out';
+        document.body.appendChild(anim);
+
+        anim.offsetHeight;
+        anim.style.left = eX+'px'; anim.style.top = eY+'px'; anim.style.transform = `rotate(${(Math.random()-0.5)*30}deg)`;
+
+        setTimeout(() => {
+            anim.remove(); pile.push(card); isAnimating = false;
+            if (card.type !== 'joker') currentSuit = card.suit;
+            addLog(`${players[pIdx].name}: ${card.type==='joker'?(card.val==='JC'?'🌈컬러조커':'🏁흑백조커'):card.suit+card.val} 제출`);
+            if (ATTACK_CARDS[card.val]) attackStock += ATTACK_CARDS[card.val];
+            
+            if (players[pIdx].hand.length === 0) return endGame(players[pIdx].name);
+            
+            if (card.val === '7') {
+                pendingSevenPlayer = pIdx;
+                if (players[pIdx].isBot) setTimeout(() => changeSuit(SUITS[Math.floor(Math.random()*4)]), 800);
+                else document.getElementById('suit-selector').classList.remove('hidden');
+            } else {
+                let skip = (card.val === 'J');
+                if (card.val === 'Q') direction *= -1;
+                if (card.val === 'K') checkTurn(); else nextTurn(skip);
+            }
+        }, 350);
+    }
+
+    function changeSuit(s) {
+        currentSuit = s; addLog(`✨ 문양 변경 -> ${s}`);
+        document.getElementById('suit-selector').classList.add('hidden');
+        pendingSevenPlayer = null; nextTurn();
+    }
+
+    function handleDraw(pIdx) {
+        if (isAnimating || phase !== 'PLAY' || turn !== pIdx) return;
+        if (attackStock > 0) { 
+            addLog(`💥 ${players[pIdx].name} 벌칙 방어포기! ${attackStock}장 획득!`); 
+            drawCard(pIdx, attackStock); attackStock = 0; 
+        }
+        else { 
+            addLog(`💧 ${players[pIdx].name} 1장 드로우`); 
+            drawCard(pIdx, 1); 
+        }
+        nextTurn();
+    }
+
+    function nextTurn(skip = false) {
+        turn = (turn + (skip?2:1) * direction + 3) % 3;
+        updateUI(); checkTurn();
+    }
+
+    // --- UI 업데이트 ---
+    function createCardUI(card) {
+        const div = document.createElement('div');
+        div.className = `card w-24 h-36 border-2 border-gray-300 rounded-xl shadow-lg ${card.color} relative overflow-hidden`;
+        div.innerHTML = `<div class="cow-icon">🐄</div><div class="card-content p-2">
+            <div class="self-start text-lg font-bold">${card.type==='joker'?'JOKER':card.suit+'<br>'+card.val}</div>
+            <div class="text-5xl text-center self-center">${card.type==='joker'?(card.val==='JC'?'🌈':'🃏'):card.suit}</div>
+            <div class="self-end text-lg font-bold rotate-180">${card.type==='joker'?'JOKER':card.suit+'<br>'+card.val}</div>
+        </div>`;
+        return div;
+    }
+
+    function createCardBackUI() {
+        const div = document.createElement('div');
+        div.className = `deck-pattern border-2 border-white rounded-lg shadow-md flex items-center justify-center overflow-hidden relative`;
+        div.innerHTML = `<div class="absolute text-2xl drop-shadow-md">🐄</div>`;
+        return div;
+    }
+
+    function updateUI() {
+        // 플레이어 손패 렌더링 (하단 절대 고정)
+        const ph = document.getElementById('player-hand-container');
+        ph.innerHTML = '';
+        const count = players[0].hand.length;
+        players[0].hand.forEach((c, i) => {
+            const d = createCardUI(c);
+            d.style.position = 'absolute';
+            d.style.bottom = '0px'; // 바닥에 딱 붙이기
+            
+            // 중앙 정렬 후 부채꼴 계산
+            const offset = i - (count - 1) / 2;
+            const angle = offset * 4;
+            const xPos = `calc(50% - 3rem + ${offset * 35}px)`; // 3rem은 카드의 절반 너비
+            
+            d.style.left = xPos;
+            d.style.transformOrigin = 'bottom center';
+            d.style.transform = `rotate(${angle}deg)`;
+            d.style.zIndex = i;
+
+            // 호버 시 위로 튀어나오기
+            d.onmouseenter = () => { if(turn===0 && phase==='PLAY' && !pendingSevenPlayer) d.style.transform = `rotate(${angle}deg) translateY(-25px)`; };
+            d.onmouseleave = () => { d.style.transform = `rotate(${angle}deg) translateY(0)`; };
+
+            d.onclick = () => playCard(0, i);
+            ph.appendChild(d);
+        });
+
+        // 봇 손패 렌더링
+        [1,2].forEach(i => {
+            const bh = document.getElementById(`bot${i}-hand`); bh.innerHTML = '';
+            players[i].hand.forEach(() => {
+                const b = createCardBackUI();
+                b.style.width = '48px'; b.style.height = '72px'; bh.appendChild(b);
+            });
+            document.getElementById(`bot${i}-info`).innerText = `Bot ${i} (카드: ${players[i].hand.length})`;
+        });
+
+        // 중앙 더미(Pile) 렌더링
+        const p = document.getElementById('pile'); p.innerHTML = '';
+        if(pile.length>0) {
+            const startIdx = Math.max(0, pile.length - 4);
+            for(let i=startIdx; i<pile.length; i++) {
+                const c = createCardUI(pile[i]);
+                c.style.position = 'absolute';
+                c.style.transform = (i === pile.length - 1) ? 'rotate(0deg)' : `rotate(${(Math.random()-0.5)*20}deg)`;
+                if(i === pile.length - 1 && currentSuit !== pile[i].suit && pile[i].type !== 'joker') c.style.boxShadow = `0 0 20px ${currentSuit==='♥'||currentSuit==='♦'?'#ef4444':'#3b82f6'}`;
+                p.appendChild(c);
+            }
+        }
+
+        // 덱(Deck) 상태 렌더링: 공격 받을 때 방어포기/벌칙먹기 버튼 역할 강조
+        const deckEl = document.getElementById('deck');
+        const countEl = document.getElementById('deck-count');
+        const labelEl = document.getElementById('deck-label');
+        
+        if (phase === 'PLAY' && attackStock > 0 && turn === 0) {
+            deckEl.classList.add('ring-8', 'ring-red-500', 'animate-pulse');
+            labelEl.innerHTML = `🚨벌칙<br>먹기`;
+            labelEl.classList.add('bg-red-600', 'text-sm');
+            countEl.innerText = `+${attackStock}장`;
+            countEl.classList.add('text-red-400', 'text-2xl');
+        } else {
+            deckEl.classList.remove('ring-8', 'ring-red-500', 'animate-pulse');
+            labelEl.innerHTML = `DECK`;
+            labelEl.classList.remove('bg-red-600', 'text-sm');
+            countEl.innerText = `남은 카드: ${deck.length}`;
+            countEl.classList.remove('text-red-400', 'text-2xl');
+        }
+
+        deckEl.onclick = () => { if (turn === 0 && phase === 'PLAY' && !pendingSevenPlayer && !isAnimating) handleDraw(0); };
+        document.getElementById('player-info').innerText = `당신 (남은 카드: ${players[0].hand.length}장)`;
+    }
+
+    function addLog(m) { const l = document.getElementById('game-logs'); const d = document.createElement('div'); d.className="border-b border-gray-200 py-0.5"; d.innerHTML = `• ${m}`; l.prepend(d); }
+    function setStatus(m) { document.getElementById('status-display').innerText = m; }
+    
+    function endGame(n) { 
+        phase = 'END'; document.getElementById('overlay').classList.remove('hidden'); 
+        const t = document.getElementById('overlay-title');
+        if(n === '당신') { t.innerText = "🏆 완벽한 승리!!"; t.className = "text-5xl font-bold mb-4 text-blue-600"; }
+        else { t.innerText = "😭 송아지에게 털림..."; t.className = "text-5xl font-bold mb-4 text-red-600"; }
+        document.getElementById('overlay-msg').innerText = `${n}님이 손을 다 털었습니다!`; 
+    }
+    
+    function resetGame() { document.getElementById('overlay').classList.add('hidden'); document.getElementById('game-logs').innerHTML = ''; startDraft(); }
+
+    window.onload = startDraft;
+</script>
+</body>
+</html>
